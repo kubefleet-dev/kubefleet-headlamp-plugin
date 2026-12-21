@@ -97,11 +97,18 @@ function PolicyList({ hubCluster }: Props) {
           {formatApiError(policyError, 'PlacementPolicies')}
         </Typography>
       )}
-      {!clusterError && !policyError && (
+      {(!clusterError || !policyError) && (
         <ResourceListView
           title={<></>}
           headerProps={{ titleSideActions: [] }}
-          data={clusterPolicies && policies ? [...clusterPolicies, ...policies] : null}
+          data={
+            (!clusterError && !clusterPolicies) || (!policyError && !policies)
+              ? null
+              : [
+                  ...(clusterError ? [] : clusterPolicies ?? []),
+                  ...(policyError ? [] : policies ?? []),
+                ]
+          }
           enableRowActions={false}
           enableRowSelection={false}
           actions={[]}
