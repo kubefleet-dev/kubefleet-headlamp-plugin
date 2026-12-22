@@ -29,6 +29,7 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import * as yaml from 'js-yaml';
 import { useCallback, useEffect, useState } from 'react';
+import { FleetApiVersion, PLACEMENT_API_GROUP, resolvePlacementApiVersion } from '../fleetApi';
 
 type Scope = 'Cluster' | 'Namespace';
 
@@ -65,6 +66,16 @@ export function CreateStagedUpdateRunForm({
   const [success, setSuccess] = useState('');
   const [showYaml, setShowYaml] = useState(false);
   const [generatedYaml, setGeneratedYaml] = useState('');
+  const [discoveredVersion, setDiscoveredVersion] = useState<{
+    scope: Scope;
+    hubCluster: string;
+    version: FleetApiVersion;
+  } | null>(null);
+  const [discoveryError, setDiscoveryError] = useState('');
+  const apiVersion =
+    discoveredVersion?.scope === scope && discoveredVersion.hubCluster === hubCluster
+      ? discoveredVersion.version
+      : null;
 
   // Reset form state when dialog closes
   useEffect(() => {
@@ -80,6 +91,37 @@ export function CreateStagedUpdateRunForm({
       setGeneratedYaml('');
     }
   }, [open, defaultNamespace]);
+
+  useEffect(() => {
+    let active = true;
+    setDiscoveredVersion(null);
+    setDiscoveryError('');
+    setShowYaml(false);
+    setGeneratedYaml('');
+
+    if (open) {
+      const plural = scope === 'Cluster' ? 'clusterstagedupdateruns' : 'stagedupdateruns';
+      resolvePlacementApiVersion(plural, hubCluster || undefined)
+        .then(version => {
+          if (active) {
+            setDiscoveredVersion({ scope, hubCluster, version });
+          }
+        })
+        .catch(discoveryFailure => {
+          if (active) {
+            setDiscoveryError(
+              discoveryFailure instanceof Error
+                ? discoveryFailure.message
+                : 'Unable to discover staged rollout API.'
+            );
+          }
+        });
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [open, scope, hubCluster]);
 
   // Fetch all resources unconditionally
   const [clusterPlacements] = clusterResourcePlacementClass?.useList?.() ?? [];
@@ -99,8 +141,11 @@ export function CreateStagedUpdateRunForm({
   const strategies = scope === 'Cluster' ? clusterStrategies ?? [] : namespacedStrategies ?? [];
 
   const generateResource = useCallback((): any => {
+    if (!apiVersion) {
+      throw new Error('The staged rollout API version has not been discovered.');
+    }
     const resource: any = {
-      apiVersion: 'placement.kubernetes-fleet.io/v1',
+      apiVersion: `${PLACEMENT_API_GROUP}/${apiVersion}`,
       kind: scope === 'Cluster' ? 'ClusterStagedUpdateRun' : 'StagedUpdateRun',
       metadata: {
         name: `staged-rollout-${Date.now()}`,
@@ -114,7 +159,7 @@ export function CreateStagedUpdateRunForm({
     };
 
     return resource;
-  }, [scope, selectedStrategy, selectedPlacement, startImmediately, namespace]);
+  }, [apiVersion, scope, selectedStrategy, selectedPlacement, startImmediately, namespace]);
 
   const handleGenerateYaml = useCallback(() => {
     if (!selectedPlacement) {
@@ -153,12 +198,8 @@ export function CreateStagedUpdateRunForm({
       // Determine the API path based on scope
       const apiPath =
         scope === 'Cluster'
-          ? `/clusters/${encodeURIComponent(
-              hubCluster
-            )}/apis/placement.kubernetes-fleet.io/v1/clusterstagedupdateruns`
-          : `/clusters/${encodeURIComponent(
-              hubCluster
-            )}/apis/placement.kubernetes-fleet.io/v1/namespaces/${encodeURIComponent(
+          ? `/apis/${PLACEMENT_API_GROUP}/${apiVersion}/clusterstagedupdateruns`
+          : `/apis/${PLACEMENT_API_GROUP}/${apiVersion}/namespaces/${encodeURIComponent(
               namespace
             )}/stagedupdateruns`;
 
@@ -172,8 +213,8 @@ export function CreateStagedUpdateRunForm({
               'Content-Type': 'application/json',
             },
             body: JSON.stringify(resource),
+            ...(hubCluster ? { cluster: hubCluster } : {}),
           },
-          false,
           false
         );
 
@@ -203,7 +244,16 @@ export function CreateStagedUpdateRunForm({
     } finally {
       setIsLoading(false);
     }
-  }, [selectedPlacement, selectedStrategy, scope, namespace, generateResource, hubCluster]);
+  }, [
+    selectedPlacement,
+    selectedStrategy,
+    scope,
+    namespace,
+    generateResource,
+    hubCluster,
+    apiVersion,
+    onClose,
+  ]);
 
   const placementList = placements?.filter((p: any) => p?.metadata?.name) ?? [];
   const strategyList = strategies?.filter((s: any) => s?.metadata?.name) ?? [];
@@ -222,6 +272,10 @@ export function CreateStagedUpdateRunForm({
         >
           {/* Error Alert */}
           {error && <Alert severity="error">{error}</Alert>}
+          {discoveryError && <Alert severity="error">{discoveryError}</Alert>}
+          {!apiVersion && !discoveryError && (
+            <Alert severity="info">Detecting the supported staged rollout API version...</Alert>
+          )}
 
           {/* Success Alert */}
           {success && <Alert severity="success">{success}</Alert>}
@@ -351,7 +405,7 @@ export function CreateStagedUpdateRunForm({
         <Button
           variant="outlined"
           onClick={handleGenerateYaml}
-          disabled={isLoading || !selectedPlacement || !selectedStrategy}
+          disabled={isLoading || !apiVersion || !selectedPlacement || !selectedStrategy}
         >
           Generate YAML
         </Button>
@@ -359,7 +413,7 @@ export function CreateStagedUpdateRunForm({
           variant="contained"
           color="primary"
           onClick={() => void handleApply()}
-          disabled={isLoading || !selectedPlacement || !selectedStrategy}
+          disabled={isLoading || !apiVersion || !selectedPlacement || !selectedStrategy}
         >
           {isLoading ? <CircularProgress size={24} /> : 'Apply'}
         </Button>

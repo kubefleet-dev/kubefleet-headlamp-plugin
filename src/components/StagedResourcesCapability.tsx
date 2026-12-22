@@ -35,6 +35,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Select, { SelectChangeEvent } from '@mui/material/Select';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
+import { FleetApiVersion, PLACEMENT_API_GROUP, resolvePlacementApiVersion } from '../fleetApi';
 
 type ClusterScopedResourceDefinition = {
   key: string;
@@ -240,6 +241,7 @@ export function StagedResourcesCapability() {
   const [loadingError, setLoadingError] = useState('');
   const [rolloutEditorOpen, setRolloutEditorOpen] = useState(false);
   const [rolloutTemplate, setRolloutTemplate] = useState<any>({});
+  const [resolvingRolloutVersion, setResolvingRolloutVersion] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -325,8 +327,11 @@ export function StagedResourcesCapability() {
     setSelectedResourceTypeKey(event.target.value);
   };
 
-  const createClusterRolloutPlacement = (selectedNamespaces: string[]) => ({
-    apiVersion: 'placement.kubernetes-fleet.io/v1beta1',
+  const createClusterRolloutPlacement = (
+    selectedNamespaces: string[],
+    version: FleetApiVersion
+  ) => ({
+    apiVersion: `${PLACEMENT_API_GROUP}/${version}`,
     kind: 'ClusterResourcePlacement',
     metadata: {
       name: `rollout-selected-namespaces-${Date.now()}`,
@@ -533,13 +538,24 @@ export function StagedResourcesCapability() {
               });
             };
 
-            const openRolloutEditor = () => {
+            const openRolloutEditor = async () => {
               if (selectedNamespaces.length === 0) {
                 return;
               }
 
-              setRolloutTemplate(createClusterRolloutPlacement(selectedNamespaces));
-              setRolloutEditorOpen(true);
+              setResolvingRolloutVersion(true);
+              setLoadingError('');
+              try {
+                const version = await resolvePlacementApiVersion('clusterresourceplacements');
+                setRolloutTemplate(createClusterRolloutPlacement(selectedNamespaces, version));
+                setRolloutEditorOpen(true);
+              } catch (error) {
+                setLoadingError(
+                  error instanceof Error ? error.message : 'Unable to discover placement API.'
+                );
+              } finally {
+                setResolvingRolloutVersion(false);
+              }
             };
 
             return (
@@ -548,7 +564,11 @@ export function StagedResourcesCapability() {
                   Delete
                 </Button>
                 {isNamespaceSelection && (
-                  <Button variant="contained" onClick={openRolloutEditor}>
+                  <Button
+                    variant="contained"
+                    onClick={() => void openRolloutEditor()}
+                    disabled={resolvingRolloutVersion}
+                  >
                     Rollout to members
                   </Button>
                 )}

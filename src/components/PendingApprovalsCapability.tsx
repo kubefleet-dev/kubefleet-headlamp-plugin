@@ -25,6 +25,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Switch from '@mui/material/Switch';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { PLACEMENT_API_GROUP } from '../fleetApi';
 import { ApprovalDialog } from './ApprovalDialog';
 
 type Props = {
@@ -76,7 +77,11 @@ function getApprovalUpdateRunScope(item: any): 'Cluster' | 'Namespace' {
 function getApprovalStatusApiPath(item: any): string {
   const namespace = item?.getNamespace?.();
   const plural = namespace ? 'approvalrequests' : 'clusterapprovalrequests';
-  const basePath = `/apis/placement.kubernetes-fleet.io/v1`;
+  const apiVersion = item?.jsonData?.apiVersion;
+  if (typeof apiVersion !== 'string' || !apiVersion.startsWith(`${PLACEMENT_API_GROUP}/`)) {
+    throw new Error('Approval request is missing a valid API version.');
+  }
+  const basePath = `/apis/${apiVersion}`;
   const resourcePath = namespace
     ? `${basePath}/namespaces/${encodeURIComponent(namespace)}/${plural}/${encodeURIComponent(
         item.getName()
@@ -86,8 +91,11 @@ function getApprovalStatusApiPath(item: any): string {
   return `${resourcePath}/status`;
 }
 
-async function approveApprovalRequest(item: any, message: string): Promise<void> {
-  const statusPath = getApprovalStatusApiPath(item);
+async function approveApprovalRequest(
+  item: any,
+  message: string,
+  statusPath: string
+): Promise<void> {
   const lastTransitionTime = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const conditionMessage = message.trim() || 'ApprovedByUser';
   const patchBody = {
@@ -146,18 +154,23 @@ export function PendingApprovalsCapability({ clusterApprovalRequests, approvalRe
 
     setApprovalFormError('');
     setIsSubmittingApproval(true);
+    let statusPath = '';
 
     try {
-      await approveApprovalRequest(approvalToApprove, message);
+      statusPath = getApprovalStatusApiPath(approvalToApprove);
+      await approveApprovalRequest(approvalToApprove, message, statusPath);
       window.location.reload();
     } catch (error: any) {
-      const statusPath = getApprovalStatusApiPath(approvalToApprove);
       const clusterName = approvalToApprove?.cluster ?? 'current';
       const errorMessage =
         error?.message ||
         `Unable to approve ${String(approvalToApprove?.getName?.() ?? 'request')}.`;
 
-      setApprovalFormError(`${errorMessage}\nPath: ${statusPath}\nCluster: ${String(clusterName)}`);
+      setApprovalFormError(
+        `${errorMessage}${statusPath ? `\nPath: ${statusPath}` : ''}\nCluster: ${String(
+          clusterName
+        )}`
+      );
     } finally {
       setIsSubmittingApproval(false);
     }
