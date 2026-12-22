@@ -1,6 +1,6 @@
 {
   "name": "kubefleet-manager",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Headlamp plugin for KubeFleet multi-cluster management: member clusters, staged resources, placement policies, rollout strategies, and rollout runs.",
   "scripts": {
     "start": "headlamp-plugin start",
@@ -32,7 +32,7 @@
     ]
   },
   "devDependencies": {
-    "@kinvolk/headlamp-plugin": "^0.13.0"
+    "@kinvolk/headlamp-plugin": "^0.14.0"
   },
   "overrides": {
     "typescript": "5.6.2"

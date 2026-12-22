@@ -42,18 +42,23 @@ import { RolloutRunsCapability } from './components/RolloutRunsCapability';
 import { RolloutStrategiesCapability } from './components/RolloutStrategiesCapability';
 import { StagedResourceDetailsCapability } from './components/StagedResourceDetailsCapability';
 import { StagedResourcesCapability } from './components/StagedResourcesCapability';
+import { FLEET_API_VERSIONS, PLACEMENT_API_GROUP, resolvePlacementApiVersion } from './fleetApi';
 
 const HUB_CLUSTER_STORAGE_KEY = 'fleet-plugin-hub-cluster';
+const placementApiInfo = FLEET_API_VERSIONS.map(version => ({
+  group: PLACEMENT_API_GROUP,
+  version,
+}));
 
 // ─── Custom Resource Classes ──────────────────────────────────────────────────
 
 /**
  * MemberCluster represents a cluster that has joined the fleet.
- * API: cluster.kubernetes-fleet.io/v1
+ * API: cluster.kubernetes-fleet.io/v1 or v1beta1
  */
 const MemberCluster = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'cluster.kubernetes-fleet.io', version: 'v1' }],
+    apiInfo: FLEET_API_VERSIONS.map(version => ({ group: 'cluster.kubernetes-fleet.io', version })),
     kind: 'MemberCluster',
     pluralName: 'memberclusters',
     singularName: 'membercluster',
@@ -63,11 +68,11 @@ const MemberCluster = makeCustomResourceClass(
 
 /**
  * ClusterResourcePlacement defines policies for placing resources across member clusters.
- * API: placement.kubernetes-fleet.io/v1beta1
+ * API: placement.kubernetes-fleet.io/v1 or v1beta1
  */
 const ClusterResourcePlacement = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'placement.kubernetes-fleet.io', version: 'v1beta1' }],
+    apiInfo: placementApiInfo,
     kind: 'ClusterResourcePlacement',
     pluralName: 'clusterresourceplacements',
     singularName: 'clusterresourceplacement',
@@ -77,11 +82,11 @@ const ClusterResourcePlacement = makeCustomResourceClass(
 
 /**
  * ResourcePlacement defines namespace-scoped placement policies.
- * API: placement.kubernetes-fleet.io/v1beta1
+ * API: placement.kubernetes-fleet.io/v1 or v1beta1
  */
 const ResourcePlacement = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'placement.kubernetes-fleet.io', version: 'v1beta1' }],
+    apiInfo: placementApiInfo,
     kind: 'ResourcePlacement',
     pluralName: 'resourceplacements',
     singularName: 'resourceplacement',
@@ -91,11 +96,11 @@ const ResourcePlacement = makeCustomResourceClass(
 
 /**
  * ClusterStagedUpdateStrategy defines a staged rollout strategy for fleet updates.
- * API: placement.kubernetes-fleet.io/v1
+ * API: placement.kubernetes-fleet.io/v1 or v1beta1
  */
 const ClusterStagedUpdateStrategy = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'placement.kubernetes-fleet.io', version: 'v1' }],
+    apiInfo: placementApiInfo,
     kind: 'ClusterStagedUpdateStrategy',
     pluralName: 'clusterstagedupdatestrategies',
     singularName: 'clusterstagedupdatestrategy',
@@ -105,11 +110,11 @@ const ClusterStagedUpdateStrategy = makeCustomResourceClass(
 
 /**
  * StagedUpdateStrategy defines a namespace-scoped staged rollout strategy.
- * API: placement.kubernetes-fleet.io/v1
+ * API: placement.kubernetes-fleet.io/v1 or v1beta1
  */
 const StagedUpdateStrategy = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'placement.kubernetes-fleet.io', version: 'v1' }],
+    apiInfo: placementApiInfo,
     kind: 'StagedUpdateStrategy',
     pluralName: 'stagedupdatestrategies',
     singularName: 'stagedupdatestrategy',
@@ -119,11 +124,11 @@ const StagedUpdateStrategy = makeCustomResourceClass(
 
 /**
  * ClusterStagedUpdateRun tracks a staged rollout execution across the fleet.
- * API: placement.kubernetes-fleet.io/v1
+ * API: placement.kubernetes-fleet.io/v1 or v1beta1
  */
 const ClusterStagedUpdateRun = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'placement.kubernetes-fleet.io', version: 'v1' }],
+    apiInfo: placementApiInfo,
     kind: 'ClusterStagedUpdateRun',
     pluralName: 'clusterstagedupdateruns',
     singularName: 'clusterstagedupdaterun',
@@ -133,11 +138,11 @@ const ClusterStagedUpdateRun = makeCustomResourceClass(
 
 /**
  * StagedUpdateRun tracks a staged rollout execution in a namespace.
- * API: placement.kubernetes-fleet.io/v1
+ * API: placement.kubernetes-fleet.io/v1 or v1beta1
  */
 const StagedUpdateRun = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'placement.kubernetes-fleet.io', version: 'v1' }],
+    apiInfo: placementApiInfo,
     kind: 'StagedUpdateRun',
     pluralName: 'stagedupdateruns',
     singularName: 'stagedupdaterun',
@@ -147,11 +152,11 @@ const StagedUpdateRun = makeCustomResourceClass(
 
 /**
  * ClusterApprovalRequest represents a pending approval for cluster-scoped staged updates.
- * API: placement.kubernetes-fleet.io/v1
+ * API: placement.kubernetes-fleet.io/v1 or v1beta1
  */
 const ClusterApprovalRequest = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'placement.kubernetes-fleet.io', version: 'v1' }],
+    apiInfo: placementApiInfo,
     kind: 'ClusterApprovalRequest',
     pluralName: 'clusterapprovalrequests',
     singularName: 'clusterapprovalrequest',
@@ -161,11 +166,11 @@ const ClusterApprovalRequest = makeCustomResourceClass(
 
 /**
  * ApprovalRequest represents a pending approval for namespace-scoped staged updates.
- * API: placement.kubernetes-fleet.io/v1
+ * API: placement.kubernetes-fleet.io/v1 or v1beta1
  */
 const ApprovalRequest = makeCustomResourceClass(
   {
-    apiInfo: [{ group: 'placement.kubernetes-fleet.io', version: 'v1' }],
+    apiInfo: placementApiInfo,
     kind: 'ApprovalRequest',
     pluralName: 'approvalrequests',
     singularName: 'approvalrequest',
@@ -1045,7 +1050,8 @@ async function approveStageByName(
   const namespace = item?.getNamespace?.();
   const cluster = item?.cluster ?? null;
   const plural = namespace ? 'approvalrequests' : 'clusterapprovalrequests';
-  const basePath = `/apis/placement.kubernetes-fleet.io/v1`;
+  const version = await resolvePlacementApiVersion(plural, cluster || undefined);
+  const basePath = `/apis/${PLACEMENT_API_GROUP}/${version}`;
   const resourcePath = namespace
     ? `${basePath}/namespaces/${encodeURIComponent(namespace)}/${plural}/${encodeURIComponent(
         approvalRequestName
