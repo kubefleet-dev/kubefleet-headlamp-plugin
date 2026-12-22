@@ -218,6 +218,7 @@ export function StagedResourceDetailsCapability() {
   const [reloadToken, setReloadToken] = useState(0);
   const [rolloutEditorOpen, setRolloutEditorOpen] = useState(false);
   const [rolloutTemplate, setRolloutTemplate] = useState<any>({});
+  const [rolloutEditorSession, setRolloutEditorSession] = useState(0);
   const [resolvingRolloutVersion, setResolvingRolloutVersion] = useState(false);
 
   useEffect(() => {
@@ -403,13 +404,17 @@ export function StagedResourceDetailsCapability() {
         }}
       />
       <EditorDialog
+        key={rolloutEditorSession}
         open={rolloutEditorOpen}
         sx={{ '& .MuiDialog-paper:not(.MuiDialog-paperFullScreen)': { height: '80vh' } }}
         title="Rollout to Members"
         item={rolloutTemplate}
+        treatItemChangesAsEdits
         onSave="default"
         onClose={() => {
           setRolloutEditorOpen(false);
+          setRolloutTemplate({});
+          setRolloutEditorSession(session => session + 1);
           refreshResources();
         }}
         saveLabel="Create Placement Policy"

@@ -15,7 +15,11 @@
  */
 
 import { ApiProxy } from '@kinvolk/headlamp-plugin/lib';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import HeadlampEditorDialog, {
+  EditorDialogProps,
+} from '@kinvolk/headlamp-plugin/lib/components/common/Resource/EditorDialog';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import * as yaml from 'js-yaml';
 import { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StagedResourceDetailsCapability } from './StagedResourceDetailsCapability';
@@ -30,11 +34,60 @@ vi.mock('react-router-dom', () => ({
   useParams: () => ({ namespace: 'team' }),
 }));
 
+vi.mock('@monaco-editor/react', () => ({
+  Editor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
+    <textarea
+      data-testid="rollout-editor"
+      value={value}
+      onChange={event => onChange(event.target.value)}
+    />
+  ),
+  DiffEditor: () => null,
+}));
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-redux', () => ({ useDispatch: () => vi.fn() }));
+vi.mock('@kinvolk/headlamp-plugin/lib/i18n/config', () => ({}));
+vi.mock('@kinvolk/headlamp-plugin/lib/components/App/themeSlice', () => ({
+  useCurrentAppTheme: () => ({ base: 'light' }),
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/components/globalSearch/useLocalStorageState', () => ({
+  useLocalStorageState: (_key: string, initial: boolean) => [initial, vi.fn()],
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/redux/headlampEventSlice', () => ({
+  HeadlampEventType: { CREATE_RESOURCE: 'create' },
+  EventStatus: { CONFIRMED: 'confirmed' },
+  useEventCallback: () => vi.fn(),
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/redux/clusterActionSlice', () => ({
+  clusterAction: vi.fn(),
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/lib/cluster', () => ({ getCluster: () => '' }));
+vi.mock('@kinvolk/headlamp-plugin/lib/lib/k8s/api/v1/apply', () => ({ apply: vi.fn() }));
+vi.mock('@kinvolk/headlamp-plugin/lib/lib/util', () => ({ useId: () => 'editor-id' }));
+vi.mock('@kinvolk/headlamp-plugin/lib/components/common/ConfirmButton', () => ({
+  default: () => null,
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/components/common/Dialog', () => ({
+  Dialog: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/components/common/Tabs', () => ({
+  default: ({ tabs }: { tabs: { component: ReactNode }[] }) => <>{tabs[0].component}</>,
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/components/common/Resource/DocsViewer', () => ({
+  default: () => null,
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/components/common/Resource/SimpleEditor', () => ({
+  default: () => null,
+}));
+vi.mock('@kinvolk/headlamp-plugin/lib/components/common/Resource/UploadDialog', () => ({
+  UploadDialog: () => null,
+}));
+
 vi.mock('@kinvolk/headlamp-plugin/lib/CommonComponents', () => ({
   CreateResourceButton: () => null,
   DateLabel: () => null,
-  EditorDialog: ({ open, item }: { open: boolean; item: object }) =>
-    open ? <pre data-testid="rollout-template">{JSON.stringify(item)}</pre> : null,
+  EditorDialog: (props: EditorDialogProps) => <HeadlampEditorDialog {...props} />,
   Link: ({ children }: { children: ReactNode }) => <>{children}</>,
   SectionBox: ({ children }: { children: ReactNode }) => <>{children}</>,
   StatusLabel: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -93,12 +146,49 @@ describe('rollout placement editors', () => {
     render(<Component />);
     fireEvent.click(await screen.findByRole('button', { name: 'Rollout to members' }));
 
-    const template = JSON.parse((await screen.findByTestId('rollout-template')).textContent || '');
+    const editor = await screen.findByTestId('rollout-editor');
+    const validYaml = (editor as HTMLTextAreaElement).value;
+    const template = yaml.load(validYaml);
     expect(template).toMatchObject({
       apiVersion: `placement.kubernetes-fleet.io/${version}`,
       kind,
       spec: { policy: { placementType: 'PickAll' } },
     });
-    expect(template.spec.resourceSelectors).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Create .*Placement Policy/ })).toHaveProperty(
+      'disabled',
+      false
+    );
+
+    fireEvent.change(editor, { target: { value: 'invalid: [' } });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Create .*Placement Policy/ })).toHaveProperty(
+        'disabled',
+        true
+      )
+    );
+
+    fireEvent.change(editor, { target: { value: validYaml } });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Create .*Placement Policy/ })).toHaveProperty(
+        'disabled',
+        false
+      )
+    );
+
+    fireEvent.change(editor, { target: { value: 'invalid: [' } });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Create .*Placement Policy/ })).toHaveProperty(
+        'disabled',
+        true
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'translation|Close' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rollout to members' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Create .*Placement Policy/ })).toHaveProperty(
+        'disabled',
+        false
+      )
+    );
   });
 });
